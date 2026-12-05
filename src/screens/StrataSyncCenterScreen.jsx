@@ -23,10 +23,12 @@ import {
   Animated,
   Linking,
   Platform,
+  Share,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useIsDesktop, DESKTOP_CONTENT_MAX_WIDTH } from '../hooks/useResponsive';
 import { Alert } from '../components/AlertProvider';
+import { useApp } from '../context/AppContext';
 import {
   fetchStrataCatalog,
   evaluateCatalogStatus,
@@ -38,7 +40,7 @@ import {
   DEFAULT_CATALOG_URL,
 } from '../services/StrataSyncService';
 import { getOrCreateDeviceLicense } from '../services/LicenseService';
-import { getUniqueDeviceId, saveSuccessfulActivation } from '../utils/activation';
+import { getUniqueDeviceId, activateWithLicenseKey } from '../utils/activation';
 import { ALL_CATEGORY_IDS } from '../config/categories';
 
 export default function StrataSyncCenterScreen({
@@ -48,6 +50,7 @@ export default function StrataSyncCenterScreen({
 }) {
   const insets = useSafeAreaInsets();
   const isDesktop = useIsDesktop();
+  const { performSecurityCheck } = useApp();
 
   // State
   const [loading, setLoading] = useState(true);
@@ -175,18 +178,28 @@ export default function StrataSyncCenterScreen({
     });
   }, [evaluatedItems, selectedCategoryFilter, tierFilter, searchQuery]);
 
-  // Safe Clipboard Copy helper
-  const handleCopyHardwareDetails = () => {
-    const details = `Device ID: ${hardwareDeviceId}\nDevice Code: ${deviceLicenseCode || '------'}`;
+  // Cross-platform Hardware ID Copy / Share helper
+  const handleCopyHardwareDetails = async () => {
+    const details = `Hardware Device ID: ${hardwareDeviceId}\nStrata Device Code: ${deviceLicenseCode || '------'}`;
     if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(details);
+      try {
+        await navigator.clipboard.writeText(details);
+        Alert.alert('📋 Copied to Clipboard', `Your device credentials have been copied:\n\n${details}`);
+        return;
+      } catch {
+        // fall through to Share sheet on restricted browsers/mobile
+      }
     }
-    Alert.alert('📋 Copied to Clipboard', `Your device credentials have been copied:\n\n${details}`);
+    try {
+      await Share.share({ message: details, title: 'PrepStation Pro Device Credentials' });
+    } catch {
+      Alert.alert('📋 Your Device Credentials', details);
+    }
   };
 
   // WhatsApp Vendor Contact
   const handleContactWhatsAppVendor = (strataName = '') => {
-    const message = `Hello PrepStation Support,\n\nI want to unlock Premium Strata for my device.\nDevice ID: ${hardwareDeviceId}\nDevice Code: ${deviceLicenseCode}\nTarget Strata: ${strataName || 'All Premium Strata'}`;
+    const message = `Hello PrepStation Support,\n\nI want to unlock Premium Strata for my device.\nHardware Device ID: ${hardwareDeviceId}\nStrata Device Code: ${deviceLicenseCode}\nTarget Strata: ${strataName || 'All Premium Strata'}`;
     const url = `whatsapp://send?phone=+2349135912668&text=${encodeURIComponent(message)}`;
     Linking.canOpenURL(url)
       .then(supported =>
@@ -197,40 +210,38 @@ export default function StrataSyncCenterScreen({
       .catch(() => Alert.alert('Error', 'Could not open WhatsApp support.'));
   };
 
-  // In-Place Premium Activation Submit
+  // Cryptographic Offline Premium Activation Submit
   const handleActivateSubmit = async () => {
     const key = (activationInputKey || '').trim();
     if (!key) {
-      Alert.alert('Key Required', 'Please enter your license activation PIN or key.');
+      Alert.alert('Key Required', 'Please enter your signed PrepStation activation key (PSP2-...).');
       return;
     }
 
     setIsActivatingKey(true);
     try {
-      // Desktop bridge if on Electron
-      if (typeof window !== 'undefined' && window.desktopLicense) {
-        await window.desktopLicense.activate(key);
-      }
-
-      // Universal activation write
-      const result = await saveSuccessfulActivation(key);
+      const result = await activateWithLicenseKey(key);
       if (result.success) {
+        await performSecurityCheck();
         setIsUserPremium(true);
-        Alert.alert('👑 Premium Unlocked!', 'Your device is now activated for all Premium Strata packages.');
+        const planNote = result.expiresAt
+          ? `\nValid until: ${new Date(result.expiresAt).toLocaleDateString()}`
+          : '\nPlan: Permanent Lifetime Premium';
+        Alert.alert('👑 Premium Unlocked!', `Your device is now cryptographically activated for all Premium Strata packages.${planNote}`);
         setPremiumModalVisible(false);
+        setActivationInputKey('');
 
         // If user tapped a specific strata, download it immediately!
         if (targetPremiumItem) {
           handleDownloadSingle(targetPremiumItem, true);
         }
       } else {
-        Alert.alert('Activation Failed', result.message || 'Invalid key.');
+        Alert.alert('🔒 Activation Failed', result.message || 'Invalid or mismatched activation key.');
       }
     } catch (err) {
-      Alert.alert('Error', err.message || 'Activation error.');
+      Alert.alert('Error', err.message || 'Activation verification error.');
     } finally {
       setIsActivatingKey(false);
-      setActivationInputKey('');
     }
   };
 
@@ -795,15 +806,16 @@ export default function StrataSyncCenterScreen({
             </View>
 
             {/* In-Place Activation Key Input */}
-            <Text style={styles.activationInputLabel}>Enter Your Activation PIN / Key:</Text>
+            <Text style={styles.activationInputLabel}>Enter Your Offline Activation Key (PSP2-...):</Text>
             <TextInput
               style={styles.activationInput}
-              placeholder="Paste 10+ character key here"
+              placeholder="Paste your signed PSP2-... activation key here"
               placeholderTextColor="#64748b"
               value={activationInputKey}
               onChangeText={setActivationInputKey}
               autoCapitalize="characters"
               autoCorrect={false}
+              multiline
             />
 
             <TouchableOpacity

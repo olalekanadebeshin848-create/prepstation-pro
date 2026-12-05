@@ -123,6 +123,8 @@ function openAndSetupDb() {
       `ALTER TABLE exam_history ADD COLUMN started_at TEXT;`,
       `ALTER TABLE exam_history ADD COLUMN teacher_code TEXT;`,
       `ALTER TABLE exam_history ADD COLUMN class_level TEXT;`,
+      `ALTER TABLE questions ADD COLUMN image TEXT;`,
+      `ALTER TABLE questions ADD COLUMN image_path TEXT;`,
     ];
 
     for (const migration of migrations) {

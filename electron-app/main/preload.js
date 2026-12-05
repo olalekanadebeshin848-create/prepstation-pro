@@ -12,11 +12,12 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 // ── Licensing bridge ──
 contextBridge.exposeInMainWorld('desktopLicense', {
-  getDeviceId:     () => ipcRenderer.invoke('license:getDeviceId'),
-  checkActivation: () => ipcRenderer.invoke('license:checkActivation'),
-  activate:        (key) => ipcRenderer.invoke('license:activate', key),
-  getStrataCode:   () => ipcRenderer.invoke('license:getStrataCode'),
-  validateStrata:  (parsedJson) => ipcRenderer.invoke('strata:validate', parsedJson),
+  getDeviceId:          () => ipcRenderer.invoke('license:getDeviceId'),
+  checkActivation:      () => ipcRenderer.invoke('license:checkActivation'),
+  getActivationDetails: () => ipcRenderer.invoke('license:getActivationDetails'),
+  activate:             (key) => ipcRenderer.invoke('license:activate', key),
+  getStrataCode:        () => ipcRenderer.invoke('license:getStrataCode'),
+  validateStrata:       (parsedJson) => ipcRenderer.invoke('strata:validate', parsedJson),
   isDesktop: true,
 });
 

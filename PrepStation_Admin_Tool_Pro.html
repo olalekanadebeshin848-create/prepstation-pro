@@ -368,6 +368,7 @@
   <div class="tabs">
     <div class="tab active" onclick="switchTab('cloud',this)">☁️ Cloud Catalog & URL Publisher</div>
     <a href="PrepStation_Strata_Cloud_Publisher.html" target="_blank" class="tab" style="text-decoration:none;background:rgba(56,189,248,0.15);color:#38bdf8;border-color:rgba(56,189,248,0.4);font-weight:800;">🚀 1-Click Cloud Publisher ↗</a>
+    <a href="private-admin/PrepStation_Offline_Activator.html" target="_blank" class="tab" style="text-decoration:none;background:rgba(217,119,6,0.18);color:#fcd34d;border-color:rgba(245,158,11,0.45);font-weight:800;">🔑 Offline Premium Activator ↗</a>
     <div class="tab" onclick="switchTab('doctor',this)">🩺 AI Strata Doctor & Divergence Fixer</div>
     <div class="tab" onclick="switchTab('converter',this)">🔄 JSON ➔ PSZ / PSR Converter</div>
     <div class="tab" onclick="switchTab('encrypt',this)">🔐 Single Device Lock</div>
@@ -849,6 +850,20 @@
         <div>
           <label>Duration Per Bundle (Mins)</label>
           <input type="number" id="convDuration" value="30" min="5" max="180"/>
+        </div>
+
+        <div style="grid-column: 1 / -1;">
+          <label>Random Questions Drawn Per Subject on Each Quiz Launch (Pool Sampling — Optional)</label>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <input type="number" id="convPickPerSubject" min="1" max="500" placeholder="Leave blank = serve ALL questions in each subject" oninput="updateStrataPreview()" style="flex:1;min-width:220px;"/>
+            <button type="button" class="btn btn-sm btn-outline" onclick="applyConverterPickPreset('')">All (100%)</button>
+            <button type="button" class="btn btn-sm btn-outline" onclick="applyConverterPickPreset(20)" title="For 5 subjects x 30 bank = 150 -> picks random 20/subj = 100 per launch">20 / subj (30→20)</button>
+            <button type="button" class="btn btn-sm btn-outline" onclick="applyConverterPickPreset(100)" title="For single subject 150 bank -> picks random 100 per launch">100 / launch (150→100)</button>
+            <button type="button" class="btn btn-sm btn-outline" onclick="applyConverterPickPreset(50)" title="For single subject 70 bank -> picks random 50 per launch">50 / launch (70→50)</button>
+          </div>
+          <div style="font-size:11px;color:#94a3b8;margin-top:4px;">
+            Sets <code>questionsToPick</code> per subject so learners get a fresh non-repeating random subset inside every subject on each attempt without subject mismatch.
+          </div>
         </div>
       </div>
 
@@ -1972,7 +1987,19 @@ const JsonSyntaxDoctor = {
               subj.subjectName = opts.subjectName;
             }
             if (Array.isArray(subj.questions)) {
-              subj.totalQuestions = subj.questions.length;
+              const explicitSubjPick =
+                (typeof subj.questionsToPick === 'number' && subj.questionsToPick > 0 && subj.questionsToPick < subj.questions.length)
+                  ? subj.questionsToPick
+                  : (typeof subj.totalQuestions === 'number' && subj.totalQuestions > 0 && subj.totalQuestions < subj.questions.length
+                    ? subj.totalQuestions
+                    : null);
+              if (explicitSubjPick !== null) {
+                subj.questionsToPick = explicitSubjPick;
+                subj.totalQuestions = explicitSubjPick;
+                fixes.push('Preserved pool sampling quota (' + explicitSubjPick + ' drawn from ' + subj.questions.length + ' bank) on "' + (subj.subjectName || 'Subject') + '"');
+              } else {
+                subj.totalQuestions = subj.questions.length;
+              }
               subj.questions.forEach((q, qIdx) => {
                 if (!q.id) {
                   q.id = bundle.id + '_q' + String(qIdx + 1).padStart(3, '0');
@@ -1981,6 +2008,18 @@ const JsonSyntaxDoctor = {
                 if (!q.text && q.question) {
                   q.text = q.question;
                   delete q.question;
+                }
+
+                // Preserve & normalize any image/diagram field onto q.image
+                if (!q.image) {
+                  const imgAlias = q.imageUrl || q.image_url || q.imageUri || q.image_uri || q.img || q.imgUrl || q.diagram || q.diagramUrl || q.picture || q.pictureUrl || q.figure || q.illustration || q.svg || q.imageBase64 || q.image_base64 || q.imageData || q.image_data || q.imagePath || q.image_path;
+                  if (imgAlias) {
+                    const resolvedImg = typeof imgAlias === 'string' ? imgAlias.trim() : (imgAlias.uri || imgAlias.url || imgAlias.src || imgAlias.svg || imgAlias.data || imgAlias.base64 || '');
+                    if (resolvedImg) {
+                      q.image = resolvedImg;
+                      fixes.push('Q' + (qIdx + 1) + ': Normalized diagram/image alias to q.image');
+                    }
+                  }
                 }
 
                 // Citations
@@ -4046,16 +4085,43 @@ function normalizeIncomingQuestions(raw) {
       answerText = options[3];
     }
 
-    return {
+    let extractedImage = null;
+    const rawImgCandidate = q.image || q.imageUrl || q.image_url || q.imageUri || q.image_uri ||
+      q.img || q.imgUrl || q.img_url || q.diagram || q.diagramUrl || q.diagram_url ||
+      q.picture || q.pictureUrl || q.picture_url || q.pic || q.figure ||
+      q.illustration || q.svg || q.imageBase64 || q.image_base64 || q.imageData ||
+      q.image_data || q.imagePath || q.image_path || q.photo || q.media || q.attachment || null;
+    if (typeof rawImgCandidate === 'string' && rawImgCandidate.trim()) {
+      extractedImage = rawImgCandidate.trim();
+    } else if (rawImgCandidate && typeof rawImgCandidate === 'object') {
+      const val = rawImgCandidate.uri || rawImgCandidate.url || rawImgCandidate.src || rawImgCandidate.svg || rawImgCandidate.dataUri || rawImgCandidate.data || rawImgCandidate.base64 || null;
+      if (typeof val === 'string' && val.trim()) {
+        extractedImage = (val === rawImgCandidate.base64 && !val.startsWith('data:'))
+          ? ('data:' + (rawImgCandidate.mimeType || 'image/png') + ';base64,' + val.trim())
+          : val.trim();
+      }
+    }
+
+    const qObj = {
       id: q.id || ('q_' + (idx + 1)),
       text: text,
       options: options,
       answer: answerText,
       explanation: q.explanation || q.solution || ''
     };
+    if (extractedImage) qObj.image = extractedImage;
+    return qObj;
   });
 
   return { isStrata: false, questions: normalized };
+}
+
+function applyConverterPickPreset(val) {
+  const el = document.getElementById('convPickPerSubject');
+  if (el) {
+    el.value = val;
+    updateStrataPreview();
+  }
 }
 
 function assembleStrataObject(normalizedList, options) {
@@ -4066,7 +4132,8 @@ function assembleStrataObject(normalizedList, options) {
     tier = 'basic',
     bundleCount = 5,
     requiredScore = 70,
-    durationMinutes = 30
+    durationMinutes = 30,
+    questionsToPick = null
   } = options;
 
   const strataId = 'strata_' + strataNum;
@@ -4079,6 +4146,17 @@ function assembleStrataObject(normalizedList, options) {
   for (let i = 0; i < count; i++) {
     const slice = normalizedList.slice(i * perBundle, (i + 1) * perBundle);
     if (slice.length === 0) continue;
+    const validPick = (typeof questionsToPick === 'number' && questionsToPick > 0 && questionsToPick < slice.length)
+      ? questionsToPick
+      : slice.length;
+    const subjEntry = {
+      subjectName: subjectName,
+      totalQuestions: slice.length,
+      questions: slice
+    };
+    if (validPick < slice.length) {
+      subjEntry.questionsToPick = validPick;
+    }
     bundles.push({
       id: strataId + '_b' + (i + 1),
       strataId: strataId,
@@ -4087,13 +4165,7 @@ function assembleStrataObject(normalizedList, options) {
       isUnlocked: i === 0,
       isCompleted: false,
       durationMinutes: durationMinutes,
-      subjects: [
-        {
-          subjectName: subjectName,
-          totalQuestions: slice.length,
-          questions: slice
-        }
-      ]
+      subjects: [subjEntry]
     });
   }
 
@@ -4249,6 +4321,8 @@ function updateStrataPreview() {
   const subName = document.getElementById('convSubjectName').value.trim() || 'General';
   const strataNum = document.getElementById('convStrataNum').value;
   const bundleScheme = parseInt(document.getElementById('convBundleScheme').value, 10) || 5;
+  const pickOverrideRaw = parseInt((document.getElementById('convPickPerSubject')?.value || '').trim(), 10);
+  const pickOverride = (!isNaN(pickOverrideRaw) && pickOverrideRaw > 0) ? pickOverrideRaw : null;
   const devCode = document.getElementById('convDeviceCode').value.trim() || document.getElementById('deviceCode').value.trim() || '------';
 
   const badgesEl = document.getElementById('convMetaBadges');
@@ -4256,6 +4330,7 @@ function updateStrataPreview() {
   const sampleEl = document.getElementById('convQuestionSample');
 
   let totalQ = 0;
+  let totalLaunchQ = 0;
   let bundleDetails = [];
   let sampleQ = null;
 
@@ -4263,12 +4338,22 @@ function updateStrataPreview() {
     const s = convLoadedData.structuralStrata;
     (s.bundles || []).forEach((b, idx) => {
       let bQ = 0;
+      let bPick = 0;
       (b.subjects || []).forEach(sub => {
-        bQ += (sub.questions?.length || 0);
+        const bankLen = sub.questions?.length || 0;
+        const rawSubPick = pickOverride || sub.questionsToPick || ((typeof sub.totalQuestions === 'number' && sub.totalQuestions < bankLen) ? sub.totalQuestions : bankLen);
+        const effPick = Math.min(bankLen, Math.max(1, rawSubPick || bankLen));
+        bQ += bankLen;
+        bPick += effPick;
         if (!sampleQ && sub.questions?.[0]) sampleQ = sub.questions[0];
+        if (!sampleQ?.image) {
+          const withImg = (sub.questions || []).find(qItem => qItem.image || qItem.svg || qItem.diagram || qItem.imageUrl);
+          if (withImg) sampleQ = withImg;
+        }
       });
       totalQ += bQ;
-      bundleDetails.push('Bundle ' + (idx + 1) + ': ' + bQ + 'Q');
+      totalLaunchQ += bPick;
+      bundleDetails.push('Bundle ' + (idx + 1) + ': ' + (bPick < bQ ? (bPick + ' drawn / ' + bQ + ' bank') : (bQ + 'Q')));
     });
   } else {
     totalQ = convNormalizedQuestions.length;
@@ -4276,18 +4361,23 @@ function updateStrataPreview() {
     const perBundle = Math.ceil(totalQ / count);
     for (let i = 0; i < count; i++) {
       const slice = convNormalizedQuestions.slice(i * perBundle, (i + 1) * perBundle);
-      if (slice.length > 0) bundleDetails.push('Bundle ' + (i + 1) + ': ' + slice.length + 'Q');
+      if (slice.length > 0) {
+        const effPick = pickOverride ? Math.min(slice.length, pickOverride) : slice.length;
+        totalLaunchQ += effPick;
+        bundleDetails.push('Bundle ' + (i + 1) + ': ' + (effPick < slice.length ? (effPick + ' drawn / ' + slice.length + ' bank') : (slice.length + 'Q')));
+      }
     }
-    sampleQ = convNormalizedQuestions[0];
+    sampleQ = convNormalizedQuestions.find(qItem => qItem.image) || convNormalizedQuestions[0];
   }
 
   badgesEl.innerHTML =
     '<span class="badge-tag blue">' + examCat + '</span> ' +
     '<span class="badge-tag green">' + subName + '</span> ' +
-    '<span class="badge-tag amber">STRATA ' + strataNum + '</span>';
+    '<span class="badge-tag amber">STRATA ' + strataNum + '</span>' +
+    (totalLaunchQ < totalQ ? ' <span class="badge-tag green">🎲 ' + totalLaunchQ + ' drawn / ' + totalQ + ' bank</span>' : '');
 
   summaryEl.innerHTML =
-    '<strong>Total Questions:</strong> ' + totalQ + ' &nbsp;|&nbsp; ' +
+    '<strong>Total Bank Questions:</strong> ' + totalQ + (totalLaunchQ < totalQ ? ' (<strong>Served / Launch:</strong> ' + totalLaunchQ + ')' : '') + ' &nbsp;|&nbsp; ' +
     '<strong>Bundles:</strong> ' + bundleDetails.join(', ') + '<br>' +
     '<strong>Target Device License:</strong> <code style="color:#38bdf8;background:#0c1a2e;padding:2px 8px;border-radius:4px;font-size:12px;font-weight:800;">' + devCode + '</code> ' +
     (devCode === '------' ? '<span style="color:#ef4444;font-weight:700;">(⚠️ Enter license code in Step 1!)</span>' : '<span style="color:#22c55e;font-weight:700;">(Attached Automatically)</span>');
@@ -4301,9 +4391,16 @@ function updateStrataPreview() {
              (isCorrect ? ' &nbsp;✅ (Correct Answer)' : '') +
              '</div>';
     }).join('');
+    const sampleMedia = sampleQ.image || sampleQ.imageUrl || sampleQ.svg || sampleQ.diagram || '';
+    const sampleMediaHtml = sampleMedia
+      ? (/^\s*<svg/i.test(sampleMedia)
+          ? '<div style="background:#fff;border-radius:8px;padding:8px;margin-bottom:8px;max-width:260px;">' + sampleMedia + '</div>'
+          : '<div style="margin-bottom:8px;"><img src="' + sampleMedia.replace(/"/g, '&quot;') + '" style="max-width:260px;max-height:140px;border-radius:8px;border:1px solid #334155;background:#fff;object-fit:contain;" alt="Question visual"/></div>')
+      : '';
 
     sampleEl.innerHTML =
-      '<div class="preview-q-title">Sample Question Preview:</div>' +
+      '<div class="preview-q-title">Sample Question Preview' + (sampleMedia ? ' (🖼️ Has Image)' : '') + ':</div>' +
+      sampleMediaHtml +
       '<div style="font-size:12px;color:#f1f5f9;margin-bottom:8px;font-weight:600;">' + (sampleQ.text || sampleQ.question) + '</div>' +
       optsHtml +
       (sampleQ.explanation ? '<div style="font-size:10px;color:#94a3b8;margin-top:6px;font-style:italic;">💡 Explanation: ' + sampleQ.explanation + '</div>' : '');
@@ -4348,11 +4445,23 @@ async function executeConverterExport(format = 'psz') {
     const tier = document.getElementById('convTier').value;
     const bundleCount = parseInt(document.getElementById('convBundleScheme').value, 10) || 5;
     const duration = parseInt(document.getElementById('convDuration').value, 10) || 30;
+    const pickRaw = parseInt((document.getElementById('convPickPerSubject')?.value || '').trim(), 10);
+    const questionsToPick = (!isNaN(pickRaw) && pickRaw > 0) ? pickRaw : null;
 
     if (convIsExistingStrata) {
       strataObj = JSON.parse(JSON.stringify(convLoadedData));
       if (!strataObj.structuralStrata) strataObj.structuralStrata = {};
       strataObj.structuralStrata.tier = tier;
+      if (questionsToPick && Array.isArray(strataObj.structuralStrata.bundles)) {
+        strataObj.structuralStrata.bundles.forEach(b => {
+          (b.subjects || []).forEach(sub => {
+            const len = Array.isArray(sub.questions) ? sub.questions.length : 0;
+            if (len > 0 && questionsToPick < len) {
+              sub.questionsToPick = questionsToPick;
+            }
+          });
+        });
+      }
     } else {
       strataObj = assembleStrataObject(convNormalizedQuestions, {
         examCategory: examCat,
@@ -4360,7 +4469,8 @@ async function executeConverterExport(format = 'psz') {
         strataNum: strataNum,
         tier: tier,
         bundleCount: bundleCount,
-        durationMinutes: duration
+        durationMinutes: duration,
+        questionsToPick: questionsToPick
       });
     }
 

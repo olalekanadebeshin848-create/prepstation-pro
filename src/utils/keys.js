@@ -1,11 +1,10 @@
 // src/utils/keys.js
 
-// This public key is embedded inside your app bundle. It is completely safe if someone extracts it,
-// because a public key can ONLY verify licenses—it cannot forge them!
+// Public key embedded inside the app bundle (ECDSA NIST P-256 / prime256v1).
+// Safe to distribute openly inside Android APK, iOS IPA, Web, and Electron Desktop:
+// a public key can ONLY verify genuine licenses—it can NEVER forge them!
+// The matching private signing key lives ONLY in the offline admin activator outside this repo.
 export const PUBLIC_KEY_PEM = `-----BEGIN PUBLIC KEY-----
-MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA0G4u8d1hC7M2p+n3Z5wX
-8h8jKld9N8gY9n6KzL2fN5vXm9zE8P7q8f9n8v9n8v9n8v9n8v9n8v9n8v9n8v9n
-8v9n8v9n8v9n8v9n8v9n8v9n8v9n8v9n8v9n8v9n8v9n8v9n8v9n8v9n8v9n8v9n
-8v9n8v9n8v9n8v9n8v9n8v9n8v9n8v9n8v9n8v9n8v9n8v9n8v9n8v9n8v9n8v9n
-8v9n8v9n8v9n8v9n8v9n8v9n8v9n8v9n8v9n8v9n8v9n8v9n8v9n8v9n8v9n8v9n
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEKbvCQNGnvXYozs73oxraNsGADnqu
+Earq0HDuxOxEzw3nfqpi+DgpIvW0AuJ0WPiVkDRdaDh7DlEw/MY5gtoNPA==
 -----END PUBLIC KEY-----`;

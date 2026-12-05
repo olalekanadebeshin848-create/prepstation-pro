@@ -11,8 +11,8 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useIsDesktop } from '../hooks/useResponsive';
 import { Linking } from 'react-native';
-import { WebView } from 'react-native-webview';
 import MathText from '../components/MathText';
+import QuestionImage from '../components/QuestionImage';
 
 const { width } = Dimensions.get('window');
 
@@ -86,51 +86,8 @@ const badge = StyleSheet.create({
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// ResultQuestionImage — renders SVG and base64 images via WebView
-// <Image> does not support SVG base64 URIs in React Native
+// WrongRow — displays a missed question card in ResultScreen
 // ─────────────────────────────────────────────────────────────────────────────
-function ResultQuestionImage({ imageUri }) {
-  const [imgHeight, setImgHeight] = useState(200);
-
-  const html = `
-<!DOCTYPE html>
-<html>
-<head>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
-  <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    html, body { width: 100%; background: transparent; }
-    img { width: 100%; height: auto; display: block; max-width: 100%; object-fit: contain; }
-  </style>
-</head>
-<body>
-  <img
-    src="${imageUri}"
-    onload="window.ReactNativeWebView.postMessage(String(Math.ceil(this.naturalHeight * (window.innerWidth / this.naturalWidth))))"
-    onerror="document.body.innerHTML='<p style=color:#ef4444;font-size:12px;padding:8px>Image failed to load</p>'"
-  />
-</body>
-</html>`;
-
-  return (
-    <View style={{ width: '100%', height: imgHeight, marginBottom: 10, borderRadius: 8, overflow: 'hidden', backgroundColor: '#0f172a' }}>
-      <WebView
-        originWhitelist={['*']}
-        source={{ html }}
-        scrollEnabled={false}
-        showsVerticalScrollIndicator={false}
-        style={{ backgroundColor: 'transparent', flex: 1 }}
-        androidLayerType="software"
-        onMessage={(e) => {
-          const h = parseInt(e.nativeEvent.data, 10);
-          if (!isNaN(h) && h > 0 && h < 600) {
-            setImgHeight(h);
-          }
-        }}
-      />
-    </View>
-  );
-}
 
 function WrongRow({ item, globalIndex, passed }) {
   const [expanded, setExpanded] = useState(false);
@@ -161,9 +118,13 @@ function WrongRow({ item, globalIndex, passed }) {
             {item.subjectName.toUpperCase()}
           </Text>
 
-          {/* Question image — uses WebView to support SVG base64 */}
+          {/* Question image — unified cross-platform diagram renderer */}
           {item.image ? (
-            <ResultQuestionImage imageUri={item.image} />
+            <QuestionImage
+              key={`${item.id}::${item.image}`}
+              imageUri={item.image}
+              compact
+            />
           ) : null}
 
           {/* Your answer */}

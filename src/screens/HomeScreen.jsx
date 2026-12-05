@@ -11,7 +11,8 @@ import {
   TextInput,
   Linking,
   Animated,
-  Dimensions
+  Dimensions,
+  Share
 } from 'react-native';
 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -25,6 +26,10 @@ import { buildPGMapPayload, TEACHER_CODE_LENGTH } from '../services/PGMapService
 import { exportAnswerBreakdownFile } from '../services/ReportService';
 import * as Sharing from 'expo-sharing';
 import QRCode from 'react-native-qrcode-svg';
+import { useApp } from '../context/AppContext';
+import { activateWithLicenseKey, checkCurrentActivationStatus } from '../utils/activation';
+import { extractQuestionMedia } from '../utils/questionImage';
+import { buildSampledQuizSession, getBundleSamplingSummary } from '../utils/bundleSampler';
 import {
   CLASS_GROUPS,
   EXAM_CATEGORY_IDS,
@@ -389,8 +394,17 @@ export default function HomeScreen({ onStartPractice, onOpenAnalytics, onOpenSyn
   const insets = useSafeAreaInsets();
   const isDesktop = useIsDesktop();
   const pgScrollRef = useRef(null);
+  const {
+    isActivated: isUserPremium,
+    deviceId: hardwareDeviceId,
+    activationDetails,
+    performSecurityCheck,
+  } = useApp();
   const [deviceLicenseCode, setDeviceLicenseCode] = useState(null);
   const [isDarkMode, setIsDarkMode] = useState(false);
+  const [premiumModalVisible, setPremiumModalVisible] = useState(false);
+  const [premiumKeyInput, setPremiumKeyInput] = useState('');
+  const [activatingPremium, setActivatingPremium] = useState(false);
 
   const [pgMapModalVisible, setPgMapModalVisible] = useState(false);
   const [pgMapPayload, setPgMapPayload] = useState(null);
@@ -660,24 +674,27 @@ export default function HomeScreen({ onStartPractice, onOpenAnalytics, onOpenSyn
 
   const getActiveStrata = () => allStrataData[activeStrataIndex] || allStrataData[0];
 
-  const getCalculatedTotalQuestions = () => {
+  const getActiveBundle = () => {
+    const strata = getActiveStrata();
+    if (!strata?.bundles?.length) return null;
+    return strata.bundles.find(b => b.id === selectedBundleId) || strata.bundles[0] || null;
+  };
+
+  const getBundleSamplingStats = () => {
     if (Object.keys(customSubjectAllocations).length > 0) {
-      return Object.values(customSubjectAllocations).reduce((sum, val) => sum + (parseInt(val, 10) || 0), 0);
+      const customTotal = Object.values(customSubjectAllocations).reduce((sum, val) => sum + (parseInt(val, 10) || 0), 0);
+      return { bankTotal: customTotal, launchTotal: customTotal, perSubject: [] };
     }
     const strata = getActiveStrata();
-    if (strata?.bundles) {
-      const allSubjects = strata.bundles.flatMap(b => b.subjects || []);
-      if (allSubjects.length > 0) {
-        const total = allSubjects.reduce((sum, js) => {
-          const norm = js.subjectName.toLowerCase().replace(/\s+/g, '');
-          const sel  = selectedSubjects.some(n => n.toLowerCase().replace(/\s+/g, '') === norm);
-          return sel ? sum + (js.questions?.length || 0) : sum;
-        }, 0);
-        if (total > 0) return total;
-      }
+    const bundle = getActiveBundle();
+    if (bundle?.subjects?.length > 0) {
+      return getBundleSamplingSummary(bundle, strata, selectedSubjects);
     }
-    return getCategory(selectedExam)?.fallbackTotal ?? 500;
+    const fb = getCategory(selectedExam)?.fallbackTotal ?? 500;
+    return { bankTotal: fb, launchTotal: fb, perSubject: [] };
   };
+
+  const getCalculatedTotalQuestions = () => getBundleSamplingStats().launchTotal;
 
   // Exam length comes ONLY from the strata file now (per-bundle first, then
   // strata-level), never from an in-app picker. 0 / missing => untimed.
@@ -815,12 +832,54 @@ export default function HomeScreen({ onStartPractice, onOpenAnalytics, onOpenSyn
     const decrypted = xorBytes(encrypted, key);
     if (checksumBytes(decrypted) !== checksum) return { ok: false, reason: 'Checksum mismatch — file is corrupted or tampered.' };
     try {
-      return { ok: true, payload: JSON.parse(new TextDecoder().decode(decrypted)) };
+      return { ok: true, isUniversal, storedDev, payload: JSON.parse(new TextDecoder().decode(decrypted)) };
     } catch {
       return { ok: false, reason: 'Decryption produced invalid data. Wrong device or corrupted file.' };
     }
   };
   // ── End PSZ helpers ───────────────────────────────────────────────────────
+
+  const handleCopyHardwareIdForPremium = async () => {
+    const idText = hardwareDeviceId || 'Unavailable';
+    if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
+      try {
+        await navigator.clipboard.writeText(idText);
+        Alert.alert('Copied', `Hardware Device ID copied:\n${idText}`);
+        return;
+      } catch {
+        // Fallback to Share/Alert
+      }
+    }
+    try {
+      await Share.share({
+        message: `PrepStation Pro Activation Request\nHardware Device ID: ${idText}\nStrata Device Code: ${deviceLicenseCode || 'N/A'}`,
+      });
+    } catch {
+      Alert.alert('Hardware Device ID', idText);
+    }
+  };
+
+  const handleSubmitPremiumActivation = async () => {
+    const cleaned = (premiumKeyInput || '').trim();
+    if (!cleaned) {
+      Alert.alert('Key Required', 'Please paste your signed PrepStation activation key (PSP2-...).');
+      return;
+    }
+    setActivatingPremium(true);
+    try {
+      const res = await activateWithLicenseKey(cleaned);
+      if (res?.success) {
+        await performSecurityCheck();
+        setPremiumKeyInput('');
+        setPremiumModalVisible(false);
+        Alert.alert('👑 Premium Activated', res.message || 'PrepStation Pro Premium is now unlocked on this device.');
+      } else {
+        Alert.alert('Activation Rejected', res?.message || 'Invalid activation key for this device.');
+      }
+    } finally {
+      setActivatingPremium(false);
+    }
+  };
 
   const handleLocalFileUpdatePick = async () => {
     try {
@@ -836,6 +895,7 @@ export default function HomeScreen({ onStartPractice, onOpenAnalytics, onOpenSyn
       const isPsz       = /\.(psz|psr)$/i.test(fileName);
 
       let pack;
+      let lockedToSpecificDevice = false;
 
       if (isPsz) {
         // ── PSZ path: binary fetch → decrypt → extract strata JSON ──
@@ -855,6 +915,7 @@ export default function HomeScreen({ onStartPractice, onOpenAnalytics, onOpenSyn
           setIsProcessingUpdate(false); return;
         }
 
+        lockedToSpecificDevice = !result.isUniversal;
         // The psz payload wraps the original strata JSON under .strata
         pack = result.payload.strata || result.payload;
         if (!pack) {
@@ -870,15 +931,21 @@ export default function HomeScreen({ onStartPractice, onOpenAnalytics, onOpenSyn
       // ── License check: PSZ files are already device-verified above,
       //    JSON files go through the existing sig_a/sig_b license gate ──
       if (!isPsz) {
-        const licenseCheck = await validateLicenseInFile(pack);
-        if (!licenseCheck.valid) {
-          const msg = licenseCheck.reason === 'NO_LICENSE_IN_FILE'
-            ? `This file has no device license.\n\nYour device code:\n🔑 ${deviceLicenseCode}`
-            : licenseCheck.reason === 'MISMATCH'
-            ? `File locked to a different device.\n\nFile code: ${licenseCheck.fileCode}\nThis device: ${deviceLicenseCode}`
-            : 'License verification failed.';
-          Alert.alert('🔒 Device License Mismatch', msg);
-          setIsProcessingUpdate(false); return;
+        const isUniversalJson = pack?.deviceLicense === 'UNIVERSAL' || pack?.strataMetadata?.universal === true;
+        if (!isUniversalJson) {
+          const licenseCheck = await validateLicenseInFile(pack);
+          if (!licenseCheck.valid) {
+            const msg = licenseCheck.reason === 'NO_LICENSE_IN_FILE'
+              ? `This file has no device license.\n\nYour device code:\n🔑 ${deviceLicenseCode}`
+              : licenseCheck.reason === 'MISMATCH'
+              ? `File locked to a different device.\n\nFile code: ${licenseCheck.fileCode}\nThis device: ${deviceLicenseCode}`
+              : 'License verification failed.';
+            Alert.alert('🔒 Device License Mismatch', msg);
+            setIsProcessingUpdate(false); return;
+          }
+          lockedToSpecificDevice = true;
+        } else {
+          lockedToSpecificDevice = false;
         }
       }
 
@@ -891,6 +958,23 @@ export default function HomeScreen({ onStartPractice, onOpenAnalytics, onOpenSyn
       if (examCat !== selectedExam) { Alert.alert('⚠️ Wrong Exam File', `This file is for ${examCat} but you are on ${selectedExam}.\n\nSwitch to ${examCat} tab first.`); setIsProcessingUpdate(false); return; }
       if (!incoming.strataId) { Alert.alert('❌ Invalid File', 'Strata file must declare a strataId field.'); setIsProcessingUpdate(false); return; }
       const tier = incoming.tier === 'premium' ? 'premium' : 'basic';
+
+      // Universal Premium packages cannot be sideloaded without an active device-signed PSP2 license.
+      if (tier === 'premium' && !lockedToSpecificDevice) {
+        const hasPremium = await checkCurrentActivationStatus();
+        if (!hasPremium) {
+          setIsProcessingUpdate(false);
+          Alert.alert(
+            '👑 Premium Activation Required',
+            'This universal Premium strata package requires an active PrepStation Pro Premium license key for your Hardware Device ID.\n\nSend your Hardware ID to the administrator to receive an offline activation key.',
+            [
+              { text: 'Cancel', style: 'cancel' },
+              { text: '🔑 Activate Now', onPress: () => setPremiumModalVisible(true) },
+            ]
+          );
+          return;
+        }
+      }
       const incomingBundles = incoming.bundles || [];
       const strataIdSet = [...new Set(incomingBundles.map(b => b.strataId || incoming.strataId))];
       if (strataIdSet.length > 1) { Alert.alert('❌ Mixed Strata Rejected', `File contains bundles from ${strataIdSet.length} strata.`); setIsProcessingUpdate(false); return; }
@@ -934,6 +1018,10 @@ export default function HomeScreen({ onStartPractice, onOpenAnalytics, onOpenSyn
         examCategory: examCat,
         displayName:  incoming.displayName || `STRATA ${strataNum}`,
         tier,
+        isUniversalPack: !lockedToSpecificDevice,
+        defaultQuestionsPerSubject: incoming.defaultQuestionsPerSubject,
+        targetBundleQuestions: incoming.targetBundleQuestions,
+        durationMinutes: incoming.durationMinutes,
         isUnlocked:   strataNum === 1 || currentStrata.some(
           s => parseInt(s.strataId.replace(/\D/g, ''), 10) === strataNum - 1 && s.bundles.every(b => b.isCompleted)
         ),
@@ -978,6 +1066,21 @@ export default function HomeScreen({ onStartPractice, onOpenAnalytics, onOpenSyn
   const handleLaunchExaminationSuite = async () => {
     const trackingGroup = getActiveStrata();
     const currentBundle = trackingGroup?.bundles?.find(b => b.id === selectedBundleId);
+
+    if (trackingGroup?.tier === 'premium' && trackingGroup?.isUniversalPack) {
+      const hasPremium = await checkCurrentActivationStatus();
+      if (!hasPremium) {
+        Alert.alert(
+          '👑 Premium Activation Required',
+          'Your Premium license is not active or has expired. Enter your offline PSP2 activation key to launch this Premium strata.',
+          [
+            { text: 'Cancel', style: 'cancel' },
+            { text: '🔑 Activate Now', onPress: () => setPremiumModalVisible(true) },
+          ]
+        );
+        return;
+      }
+    }
 
     if (currentBundle && !currentBundle.isUnlocked) {
       Alert.alert('Progression Lock Guard', 'You must pass earlier bundles to unlock this level.');
@@ -1026,49 +1129,53 @@ export default function HomeScreen({ onStartPractice, onOpenAnalytics, onOpenSyn
 
     setLaunchingQuiz(true);
     try {
-      // Selected subjects are strata subject NAMES now, so we match by name.
-      const matchesSelected = (subjectName) => {
-        const norm = subjectName.toLowerCase().replace(/\s+/g, '');
-        return selectedSubjects.some(n => n.toLowerCase().replace(/\s+/g, '') === norm);
-      };
-
       const allBundles     = trackingGroup?.bundles || [];
       const targetBundle   = allBundles.find(b => b.id === selectedBundleId) || allBundles[0];
       const bundleSubjects = targetBundle?.subjects || [];
 
-      let combinedQuestionsPool = [];
+      const normalizeStrataQuestion = (q, subjectName) => {
+        const media = extractQuestionMedia(q);
+        const opts = Array.isArray(q.options) ? q.options : [];
+        const raw = q.correct_option || q.correct_answer || q.answer || '';
+        const str = String(raw).trim();
+        const up = str.toUpperCase();
+        let correctOption = 'A';
+        if (['A', 'B', 'C', 'D'].includes(up)) {
+          correctOption = up;
+        } else {
+          const trimmedOpts = opts.map(o => String(o ?? '').trim());
+          if (trimmedOpts[0] && (str === trimmedOpts[0] || raw === opts[0])) correctOption = 'A';
+          else if (trimmedOpts[1] && (str === trimmedOpts[1] || raw === opts[1])) correctOption = 'B';
+          else if (trimmedOpts[2] && (str === trimmedOpts[2] || raw === opts[2])) correctOption = 'C';
+          else if (trimmedOpts[3] && (str === trimmedOpts[3] || raw === opts[3])) correctOption = 'D';
+        }
+        return {
+          id:                  q.id,
+          subject_id:          subjectName,
+          question_text:       media.questionText || q.text || q.question || '',
+          image:               media.image || null,
+          option_a:            opts[0] || '',
+          option_b:            opts[1] || '',
+          option_c:            opts[2] || '',
+          option_d:            opts[3] || '',
+          correct_option:      correctOption,
+          correct_answer_text: q.answer || '',
+          explanation:         q.explanation || '',
+        };
+      };
 
-      if (bundleSubjects.length > 0) {
-        bundleSubjects.forEach(js => {
-          const isSelec = matchesSelected(js.subjectName);
-          if (isSelec && Array.isArray(js.questions)) {
-            const normalized = js.questions.map(q => ({
-              id:                  q.id,
-              subject_id:          js.subjectName,
-              question_text:       q.text,
-              image:               q.image || null,
-              option_a:            q.options[0] || '',
-              option_b:            q.options[1] || '',
-              option_c:            q.options[2] || '',
-              option_d:            q.options[3] || '',
-              correct_option:      (()=>{
-                const raw = q.correct_option || q.correct_answer || q.answer || '';
-                const str = String(raw).trim();
-                const up = str.toUpperCase();
-                if (['A', 'B', 'C', 'D'].includes(up)) return up;
-                const opts = (q.options || []).map(o => String(o ?? '').trim());
-                if (opts[0] && (str === opts[0] || raw === q.options[0])) return 'A';
-                if (opts[1] && (str === opts[1] || raw === q.options[1])) return 'B';
-                if (opts[2] && (str === opts[2] || raw === q.options[2])) return 'C';
-                if (opts[3] && (str === opts[3] || raw === q.options[3])) return 'D';
-                return 'A';
-              })(),
-              correct_answer_text: q.answer || '',
-              explanation:         q.explanation || '',
-            }));
-            combinedQuestionsPool = [...combinedQuestionsPool, ...normalized];
-          }
-        });
+      let combinedQuestionsPool = [];
+      let subjectPartitions = [];
+
+      if (bundleSubjects.length > 0 && targetBundle) {
+        const sampled = buildSampledQuizSession(
+          targetBundle,
+          trackingGroup,
+          selectedSubjects,
+          normalizeStrataQuestion
+        );
+        combinedQuestionsPool = sampled.questions;
+        subjectPartitions = sampled.subjectPartitions;
       }
 
       if (combinedQuestionsPool.length === 0) {
@@ -1078,7 +1185,19 @@ export default function HomeScreen({ onStartPractice, onOpenAnalytics, onOpenSyn
           const lim = parseInt(customSubjectAllocations[subId], 10) || perSub;
           if (lim > 0) {
             const qs = await getCustomQuestionSet({ subjectId: subId, limit: lim, mode: 'STRATA_RUN' });
-            if (qs?.length) combinedQuestionsPool = [...combinedQuestionsPool, ...qs];
+            if (qs?.length) {
+              combinedQuestionsPool = [
+                ...combinedQuestionsPool,
+                ...qs.map(row => {
+                  const media = extractQuestionMedia(row);
+                  return {
+                    ...row,
+                    question_text: media.questionText || row.question_text,
+                    image: media.image || row.image || null,
+                  };
+                }),
+              ];
+            }
           }
         }
       }
@@ -1087,17 +1206,6 @@ export default function HomeScreen({ onStartPractice, onOpenAnalytics, onOpenSyn
         Alert.alert('Data Matrix Empty', 'No questions found. Upload a strata file first.');
         setLaunchingQuiz(false); return;
       }
-
-      const subjectPartitions = bundleSubjects.length > 0
-        ? bundleSubjects
-            .filter(js => matchesSelected(js.subjectName))
-            .reduce((acc, js) => {
-              const start = acc.length === 0 ? 0 : acc[acc.length - 1].endIndex + 1;
-              const total = js.questions?.length || 0;
-              acc.push({ subjectName: js.subjectName, startIndex: start, endIndex: start + total - 1, totalQuestions: total });
-              return acc;
-            }, [])
-        : [];
 
       onStartPractice({
         questions:          combinedQuestionsPool,
@@ -1144,7 +1252,24 @@ export default function HomeScreen({ onStartPractice, onOpenAnalytics, onOpenSyn
       <View style={[styles.topToolbarHeader, { backgroundColor: '#312e81', borderBottomColor: '#1e1b4b' }, isDesktop && styles.topToolbarHeaderDesktop]}>
         <View style={[styles.headerTextInfoGroup, isDesktop && styles.headerTextInfoGroupDesktop]}>
   <Text style={[styles.brandTitleText, { color: '#FFD700' }, isDesktop && styles.brandTitleTextDesktop]} numberOfLines={1}>PrepStation Pro</Text>
-  <Text style={styles.brandSubTitleText} numberOfLines={1}>⚡ PREMIUM EXAM COMPANION • {currentStrataVersion.toUpperCase()}</Text>
+  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
+    <Text style={styles.brandSubTitleText} numberOfLines={1}>⚡ {currentStrataVersion.toUpperCase()}</Text>
+    <TouchableOpacity
+      onPress={() => setPremiumModalVisible(true)}
+      style={{
+        backgroundColor: isUserPremium ? 'rgba(212, 175, 55, 0.22)' : 'rgba(255, 255, 255, 0.12)',
+        borderColor: isUserPremium ? '#fbbf24' : '#94a3b8',
+        borderWidth: 1,
+        borderRadius: 6,
+        paddingHorizontal: 6,
+        paddingVertical: 1,
+      }}
+    >
+      <Text style={{ fontSize: 9, fontWeight: '900', color: isUserPremium ? '#fde047' : '#e2e8f0' }}>
+        {isUserPremium ? '👑 PREMIUM' : '🔓 ACTIVATE'}
+      </Text>
+    </TouchableOpacity>
+  </View>
 </View>
         <View style={[styles.headerRightActionsGroup, isDesktop && styles.headerRightActionsGroupDesktop]}>
           <TouchableOpacity style={[styles.headerActionButton, isDesktop && styles.headerActionButtonDesktop]} onPress={handleOpenPGMap}>
@@ -1371,6 +1496,7 @@ export default function HomeScreen({ onStartPractice, onOpenAnalytics, onOpenSyn
                     const isSelected = selectedBundleId === bundle.id;
                     const prev       = bi > 0 ? strata.bundles[bi - 1] : null;
                     const isLocked   = !bundle.isUnlocked;
+                    const bundleStats = getBundleSamplingSummary(bundle, strata);
                     return (
                       <TouchableOpacity
                         key={bundle.id}
@@ -1403,6 +1529,13 @@ export default function HomeScreen({ onStartPractice, onOpenAnalytics, onOpenSyn
                             Required pass: {bundle.requiredScore}%
                             {bundle.lastScore != null ? `  •  Last score: ${bundle.lastScore}%` : ''}
                           </Text>
+                          {bundleStats.bankTotal > 0 && (
+                            <Text style={{ fontSize: 10.5, fontWeight: '700', color: isPremium ? '#92400e' : '#2563eb', marginTop: 2 }}>
+                              {bundleStats.launchTotal < bundleStats.bankTotal
+                                ? `🎲 ${bundleStats.launchTotal} Qs drawn / launch (from ${bundleStats.bankTotal} bank)`
+                                : `📝 ${bundleStats.launchTotal} Qs per launch`}
+                            </Text>
+                          )}
                         </View>
                         <View style={[styles.heroStatusLiveBadge, {
                           backgroundColor: bundle.isCompleted ? '#ccfbf1' : isLocked ? '#fee2e2' : isPremium ? '#fef3c7' : '#fef9c3',
@@ -1511,19 +1644,30 @@ export default function HomeScreen({ onStartPractice, onOpenAnalytics, onOpenSyn
               <Text style={{ fontSize: 11, color: t.textSub, marginTop: 6 }}>
                 ⓘ Timing is set by the strata file's duration field and can't be edited on this screen.
               </Text>
-              <View style={styles.summaryStatusTelemetryBox}>
-                <Text style={styles.telemetryTitleText}>⚡ Total Configuration Load:</Text>
-                <View style={styles.telemetryRowData}>
-                  <Text style={styles.telemetryLabelText}>Worksheet Aggregate Size:</Text>
-                  <Text style={[styles.telemetryValueText, { color: '#10b981' }]}>{getCalculatedTotalQuestions()} MCQ in TOTAL</Text>
-                </View>
-                <View style={styles.telemetryRowData}>
-                  <Text style={styles.telemetryLabelText}>Post-Exam Sequence:</Text>
-                  <Text style={[styles.telemetryValueText, { color: '#2563eb' }]}>
-                    {getCategory(selectedExam)?.theoryCompulsory ? 'Theory Compulsory' : 'Direct Evaluation'}
-                  </Text>
-                </View>
-              </View>
+              {(() => {
+                const stats = getBundleSamplingStats();
+                return (
+                  <View style={styles.summaryStatusTelemetryBox}>
+                    <Text style={styles.telemetryTitleText}>⚡ Total Configuration Load:</Text>
+                    <View style={styles.telemetryRowData}>
+                      <Text style={styles.telemetryLabelText}>Questions per Attempt:</Text>
+                      <Text style={[styles.telemetryValueText, { color: '#10b981' }]}>{stats.launchTotal} MCQ / launch</Text>
+                    </View>
+                    {stats.bankTotal > stats.launchTotal && (
+                      <View style={styles.telemetryRowData}>
+                        <Text style={styles.telemetryLabelText}>Randomization Bank Pool:</Text>
+                        <Text style={[styles.telemetryValueText, { color: '#f59e0b' }]}>{stats.bankTotal} MCQ stored</Text>
+                      </View>
+                    )}
+                    <View style={styles.telemetryRowData}>
+                      <Text style={styles.telemetryLabelText}>Post-Exam Sequence:</Text>
+                      <Text style={[styles.telemetryValueText, { color: '#2563eb' }]}>
+                        {getCategory(selectedExam)?.theoryCompulsory ? 'Theory Compulsory' : 'Direct Evaluation'}
+                      </Text>
+                    </View>
+                  </View>
+                );
+              })()}
             </View>
           </View>
         )}
@@ -1551,6 +1695,39 @@ export default function HomeScreen({ onStartPractice, onOpenAnalytics, onOpenSyn
               <Text style={{ fontSize: 10, color: t.textSub, marginTop: 4, textAlign: 'center' }}>
                 Share this code with your administrator to generate a strata file locked to this device.
               </Text>
+            </View>
+            <View style={{
+              backgroundColor: isDarkMode ? '#0f172a' : '#fffbeb',
+              borderRadius: 10, padding: 12, marginBottom: 12,
+              borderWidth: 1.5, borderColor: isUserPremium ? '#10b981' : '#d4af37', alignItems: 'center',
+            }}>
+              <Text style={{ fontSize: 10, fontWeight: '900', color: isUserPremium ? '#10b981' : '#b45309', letterSpacing: 1, marginBottom: 4 }}>
+                {isUserPremium ? '👑 PREMIUM LICENSE ACTIVE' : '🔐 HARDWARE ID FOR PREMIUM ACTIVATION'}
+              </Text>
+              <Text selectable style={{ fontSize: 16, fontWeight: '900', color: t.textMain, letterSpacing: 1.5 }}>
+                {hardwareDeviceId || 'SP-COMPUTING...'}
+              </Text>
+              {isUserPremium && activationDetails?.expiresAt && (
+                <Text style={{ fontSize: 10, color: '#10b981', marginTop: 3 }}>
+                  Valid until: {new Date(activationDetails.expiresAt).toLocaleDateString()}
+                </Text>
+              )}
+              <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+                <TouchableOpacity
+                  style={{ backgroundColor: '#1e293b', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6 }}
+                  onPress={handleCopyHardwareIdForPremium}
+                >
+                  <Text style={{ color: '#e2e8f0', fontSize: 11, fontWeight: '800' }}>📋 Copy / Share ID</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={{ backgroundColor: isUserPremium ? '#065f46' : '#d97706', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 6 }}
+                  onPress={() => setPremiumModalVisible(true)}
+                >
+                  <Text style={{ color: '#ffffff', fontSize: 11, fontWeight: '800' }}>
+                    {isUserPremium ? '🔑 Update Key' : '🔑 Enter Premium Key'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
             </View>
             <Text style={{ fontSize: 11, color: t.textSub, marginBottom: 8 }}>
               The file must be generated for this specific device code.
@@ -1780,6 +1957,86 @@ export default function HomeScreen({ onStartPractice, onOpenAnalytics, onOpenSyn
 
             <TouchableOpacity style={{ marginTop: 10, paddingVertical: 10, alignItems: 'center' }} onPress={() => setTeacherCodeModalVisible(false)}>
               <Text style={{ color: t.textSub, fontSize: 13, fontWeight: '700' }}>Cancel</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal animationType="fade" transparent visible={premiumModalVisible} onRequestClose={() => setPremiumModalVisible(false)}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(2, 6, 23, 0.78)', justifyContent: 'center', alignItems: 'center', padding: 20 }}>
+          <View style={[styles.heroFormCardBody, { backgroundColor: t.card, borderColor: '#d4af37', borderWidth: 1.5, width: '100%', maxWidth: 460 }]}>
+            <Text style={[styles.heroModalTitleHeader, { color: t.textMain, marginBottom: 4 }]}>
+              👑 PrepStation Pro Premium Activation
+            </Text>
+            <Text style={{ fontSize: 12, color: t.textSub, lineHeight: 18, marginBottom: 14 }}>
+              Activation works 100% offline using an ECDSA signature locked uniquely to your device hardware.
+            </Text>
+
+            <View style={{
+              backgroundColor: isDarkMode ? '#0f172a' : '#f8fafc',
+              borderRadius: 10,
+              borderWidth: 1,
+              borderColor: '#334155',
+              padding: 12,
+              marginBottom: 14,
+              alignItems: 'center',
+            }}>
+              <Text style={{ fontSize: 10, fontWeight: '800', color: '#94a3b8', letterSpacing: 1 }}>YOUR HARDWARE DEVICE ID</Text>
+              <Text selectable style={{ fontSize: 17, fontWeight: '900', color: '#38bdf8', letterSpacing: 1.5, marginVertical: 6 }}>
+                {hardwareDeviceId || 'SP-COMPUTING...'}
+              </Text>
+              <TouchableOpacity
+                style={{ backgroundColor: '#1e293b', borderRadius: 6, paddingHorizontal: 12, paddingVertical: 6 }}
+                onPress={handleCopyHardwareIdForPremium}
+              >
+                <Text style={{ color: '#e2e8f0', fontSize: 11, fontWeight: '800' }}>📋 Copy / Share Hardware ID</Text>
+              </TouchableOpacity>
+            </View>
+
+            <Text style={[styles.inputFieldLabelLabel, { color: t.textMain }]}>Paste Signed License Key (PSP2-...):</Text>
+            <TextInput
+              style={{
+                backgroundColor: isDarkMode ? '#0f172a' : '#f1f5f9',
+                borderColor: '#475569',
+                borderWidth: 1,
+                borderRadius: 10,
+                padding: 12,
+                color: t.textMain,
+                fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+                fontSize: 12,
+                minHeight: 72,
+                textAlignVertical: 'top',
+              }}
+              value={premiumKeyInput}
+              onChangeText={setPremiumKeyInput}
+              placeholder="PSP2-XXXX-XXXX-XXXX-..."
+              placeholderTextColor="#64748b"
+              autoCapitalize="characters"
+              autoCorrect={false}
+              multiline
+            />
+
+            <TouchableOpacity
+              style={{
+                marginTop: 14,
+                borderRadius: 10,
+                paddingVertical: 13,
+                alignItems: 'center',
+                backgroundColor: activatingPremium ? '#64748b' : '#d97706',
+              }}
+              disabled={activatingPremium}
+              onPress={handleSubmitPremiumActivation}
+            >
+              <Text style={{ color: '#ffffff', fontSize: 14, fontWeight: '900' }}>
+                {activatingPremium ? 'Verifying Signature...' : '🔓 Activate Offline License'}
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={{ marginTop: 10, paddingVertical: 8, alignItems: 'center' }}
+              onPress={() => setPremiumModalVisible(false)}
+            >
+              <Text style={{ color: t.textSub, fontSize: 13, fontWeight: '700' }}>Close</Text>
             </TouchableOpacity>
           </View>
         </View>

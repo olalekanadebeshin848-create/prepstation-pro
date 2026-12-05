@@ -7,13 +7,15 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 const { getUniqueDeviceId } = require('./license/deviceId');
-const { checkCurrentActivationStatus, saveSuccessfulActivation } = require('./license/activation');
-const { verifyOfflineLicense } = require('./license/rsaVerify');
+const {
+  checkCurrentActivationStatus,
+  getActivationDetails,
+  saveSuccessfulActivation,
+} = require('./license/activation');
+const { verifyOfflineLicenseDetailed } = require('./license/rsaVerify');
 const { getOrCreateDeviceLicense, validateLicenseInFile } = require('./license/strataLicense');
 const db = require('./db/queries');
 
-// Database methods exposed 1:1 as `db:<name>` channels. Names + arg order match
-// the mobile queries.js exactly, so the renderer shim just forwards.
 const DB_METHODS = [
   'initDatabase', 'resetDatabase', 'getDatabaseStats',
   'getSubjectsByExamBody', 'getQuestionsForSubject', 'getCustomQuestionSet',
@@ -26,21 +28,24 @@ const DB_METHODS = [
 ];
 
 function registerIpc(ipcMain) {
-  // ── Licensing: RSA activation ──
+  // ── Licensing: ECDSA P-256 activation ──
   ipcMain.handle('license:getDeviceId', () => getUniqueDeviceId());
   ipcMain.handle('license:checkActivation', () => checkCurrentActivationStatus());
+  ipcMain.handle('license:getActivationDetails', () => getActivationDetails());
   ipcMain.handle('license:activate', (_evt, enteredKey) => {
     const deviceId = getUniqueDeviceId();
-    if (!verifyOfflineLicense(deviceId, enteredKey)) return { success: false, reason: 'INVALID_KEY' };
-    return saveSuccessfulActivation(enteredKey);
+    const verified = verifyOfflineLicenseDetailed(deviceId, enteredKey);
+    if (!verified.valid) {
+      return { success: false, reason: verified.reason || 'INVALID_KEY' };
+    }
+    return saveSuccessfulActivation(verified.normalizedKey);
   });
 
   // ── Licensing: strata lock ──
   ipcMain.handle('license:getStrataCode', () => getOrCreateDeviceLicense());
   ipcMain.handle('strata:validate', (_evt, parsedJson) => validateLicenseInFile(parsedJson));
 
-  // ── Database ── (better-sqlite3 is synchronous; the return value resolves the
-  // renderer's invoke() Promise automatically)
+  // ── Database ──
   for (const name of DB_METHODS) {
     ipcMain.handle(`db:${name}`, (_evt, ...args) => {
       try {

@@ -1,79 +1,86 @@
 import React, { useState } from 'react';
-import { 
-  StyleSheet, 
-  Text, 
-  View, 
-  TextInput, 
-  TouchableOpacity, 
-  ActivityIndicator, 
-  Alert,
-  Clipboard
+import {
+  StyleSheet,
+  Text,
+  View,
+  TextInput,
+  TouchableOpacity,
+  ActivityIndicator,
+  Share,
 } from 'react-native';
+import { Alert } from '../components/AlertProvider';
 import { useApp } from '../context/AppContext';
-import { saveSuccessfulActivation } from '../utils/activation';
+import { activateWithLicenseKey } from '../utils/activation';
 
 export default function ActivationScreen() {
-  const { deviceId, setIsActivated } = useApp();
+  const { deviceId, performSecurityCheck } = useApp();
   const [activationKey, setActivationKey] = useState('');
   const [isVerifying, setIsVerifying] = useState(false);
 
-  // Helper function to easily let students copy their Device ID to WhatsApp/SMS
-  const copyToClipboard = () => {
-    Clipboard.setString(deviceId);
-    Alert.alert("Copied!", "Device ID has been copied to your clipboard. Send this to your vendor.");
+  const copyToClipboard = async () => {
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(deviceId);
+        Alert.alert('Copied!', 'Device ID copied. Send this to your vendor for an offline activation key.');
+        return;
+      }
+      await Share.share({ message: `PrepStation Pro Hardware Device ID:\n${deviceId}` });
+    } catch {
+      Alert.alert('Your Hardware Device ID', deviceId);
+    }
   };
 
   const handleActivationSubmit = async () => {
-    if (!activationKey.trim()) {
-      Alert.alert("Empty Key", "Please enter the activation key provided by your vendor.");
+    const cleanKey = activationKey.trim();
+    if (!cleanKey) {
+      Alert.alert('Empty Key', 'Please enter the activation key provided by your vendor.');
       return;
     }
 
     setIsVerifying(true);
-
-    // TEMPORARY DEVELOPMENT CHECK: 
-    // For now, typing any key longer than 10 characters will unlock the app.
-    // We will replace this with our strict RSA signature check in the next phase!
-    if (activationKey.trim().length >= 10) {
-      const result = await saveSuccessfulActivation(activationKey);
+    try {
+      const result = await activateWithLicenseKey(cleanKey);
       if (result.success) {
-        Alert.alert("Success!", "Scholar Practice has been permanently unlocked.");
-        setIsActivated(true); // Triggers the screen transition automatically
+        await performSecurityCheck();
+        const expiryMsg = result.expiresAt
+          ? `\nValid until: ${new Date(result.expiresAt).toLocaleDateString()}`
+          : '\nPlan: Permanent Lifetime Access';
+        Alert.alert('Success!', `PrepStation Pro Premium has been unlocked offline.${expiryMsg}`);
       } else {
-        Alert.alert("Storage Error", result.message);
+        Alert.alert('Invalid Activation Key', result.message || 'The key could not be verified for this Device ID.');
       }
-    } else {
-      Alert.alert("Invalid Key", "The key you entered is incorrect or too short.");
+    } catch {
+      Alert.alert('Activation Error', 'Verification failed. Please check the key and try again.');
+    } finally {
+      setIsVerifying(false);
     }
-
-    setIsVerifying(false);
   };
 
   return (
     <View style={styles.container}>
       <View style={styles.card}>
-        <Text style={styles.appTitle}>Scholar Practice</Text>
-        <Text style={styles.tagline}>Offline Exam Preparation Platform</Text>
-        
+        <Text style={styles.appTitle}>PrepStation Pro</Text>
+        <Text style={styles.tagline}>Offline Premium Activation</Text>
+
         <View style={styles.divider} />
-        
-        <Text style={styles.instructionHeading}>App Activation Required</Text>
+
+        <Text style={styles.instructionHeading}>Hardware-Locked Offline Activation</Text>
         <Text style={styles.instructionText}>
-          To unlock your 40,000+ past questions and step-by-step solutions permanently offline, please send the Device ID below to your software vendor.
+          Send your unique Hardware Device ID below to your administrator or vendor to receive a signed offline activation key.
         </Text>
 
         {/* Device ID Display Box */}
-        <Text style={styles.label}>Your Unique Device ID:</Text>
+        <Text style={styles.label}>Your Unique Hardware Device ID:</Text>
         <TouchableOpacity style={styles.idBox} onPress={copyToClipboard} activeOpacity={0.7}>
           <Text style={styles.deviceIdText} numberOfLines={1}>{deviceId}</Text>
-          <Text style={styles.copyHint}>Tap to copy ID</Text>
+          <Text style={styles.copyHint}>Tap to copy / share ID</Text>
         </TouchableOpacity>
 
         {/* Key Entry Input Area */}
-        <Text style={styles.label}>Enter Activation Key:</Text>
+        <Text style={styles.label}>Enter Activation Key (PSP2-...):</Text>
         <TextInput
           style={styles.input}
-          placeholder="Paste your activation key here"
+          placeholder="Paste your signed PSP2-... activation key here"
           placeholderTextColor="#94a3b8"
           value={activationKey}
           onChangeText={setActivationKey}
@@ -83,15 +90,15 @@ export default function ActivationScreen() {
         />
 
         {/* Action Activation Button */}
-        <TouchableOpacity 
-          style={styles.button} 
+        <TouchableOpacity
+          style={styles.button}
           onPress={handleActivationSubmit}
           disabled={isVerifying}
         >
           {isVerifying ? (
             <ActivityIndicator color="#ffffff" />
           ) : (
-            <Text style={styles.buttonText}>Activate Device</Text>
+            <Text style={styles.buttonText}>Verify & Activate Offline</Text>
           )}
         </TouchableOpacity>
       </View>
@@ -102,7 +109,7 @@ export default function ActivationScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0f172a', // Deep elegant dark background
+    backgroundColor: '#0f172a',
     justifyContent: 'center',
     padding: 20,
   },
@@ -164,10 +171,10 @@ const styles = StyleSheet.create({
     marginBottom: 20,
   },
   deviceIdText: {
-    fontSize: 13,
+    fontSize: 14,
     fontFamily: 'monospace',
     color: '#0f172a',
-    fontWeight: '600',
+    fontWeight: '700',
   },
   copyHint: {
     fontSize: 11,
@@ -181,10 +188,11 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    fontSize: 14,
+    fontSize: 13,
+    fontFamily: 'monospace',
     color: '#0f172a',
     backgroundColor: '#fff',
-    minHeight: 60,
+    minHeight: 72,
     textAlignVertical: 'top',
     marginBottom: 20,
   },

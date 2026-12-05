@@ -229,18 +229,12 @@ export async function checkUserPremiumStatus() {
     // 1. Check Electron desktop bridge if running on desktop
     if (typeof window !== 'undefined' && window.desktopLicense) {
       const desktopActive = await window.desktopLicense.checkActivation();
-      if (desktopActive) return true;
+      return !!desktopActive;
     }
 
-    // 2. Check mobile/web secure activation status
+    // 2. Cryptographically verify mobile/web activation status on every check
     const mobileActive = await checkCurrentActivationStatus();
-    if (mobileActive) return true;
-
-    // 3. Check fallback in AsyncStorage (for custom license tiers)
-    const storedTier = await AsyncStorage.getItem('user_license_tier');
-    if (storedTier === 'premium') return true;
-
-    return false;
+    return !!mobileActive;
   } catch (err) {
     console.error('Error checking premium status:', err);
     return false;
@@ -351,6 +345,12 @@ export async function downloadAndInstallStrata(strataItem, options = {}) {
   }
 
   const tier = incoming.tier === 'premium' || strataItem.tier === 'premium' ? 'premium' : 'basic';
+  if (tier === 'premium' && !(await checkUserPremiumStatus())) {
+    const err = new Error('PREMIUM_REQUIRED');
+    err.code = 'PREMIUM_REQUIRED';
+    err.strataItem = strataItem;
+    throw err;
+  }
   const incomingBundles = incoming.bundles || [];
 
   if (isClassCategory(examCat)) {
@@ -384,6 +384,10 @@ export async function downloadAndInstallStrata(strataItem, options = {}) {
     examCategory: examCat,
     displayName: incoming.displayName || strataItem.displayName || `STRATA ${strataNum}`,
     tier,
+    isUniversalPack: true,
+    defaultQuestionsPerSubject: incoming.defaultQuestionsPerSubject,
+    targetBundleQuestions: incoming.targetBundleQuestions,
+    durationMinutes: incoming.durationMinutes,
     version: strataItem.version || '1.0.0',
     lastSyncedAt: new Date().toISOString(),
     isUnlocked:

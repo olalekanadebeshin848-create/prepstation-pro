@@ -46,4 +46,8 @@ electron-app/electron-dist-ia32/
 BUILDS_32BIT/
 BUILDS_64BIT/
 
+# Strictly Private Offline Activator & Master Keys — NEVER commit to GitHub!
+private-admin/
+*.priv.pem
+
 

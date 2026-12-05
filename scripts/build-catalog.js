@@ -58,6 +58,7 @@ const strataList = allFiles.map((filename) => {
   let strataId = 'strata_1';
   let totalBundles = 1;
   let totalQuestions = 0;
+  let launchQuestions = 0;
   let description = `${displayName} questions and bundle drills.`;
   let version = '1.0.0';
 
@@ -145,19 +146,27 @@ const strataList = allFiles.map((filename) => {
         description = `${meta.gradeLevel || examCategory} ${meta.term || ''} — comprehensive practice drills.`.trim();
       }
 
+      launchQuestions = 0;
       if (Array.isArray(structural.bundles)) {
         totalBundles = structural.bundles.length;
         totalQuestions = 0;
         for (const bundle of structural.bundles) {
           if (Array.isArray(bundle.questions)) {
             totalQuestions += bundle.questions.length;
+            launchQuestions += bundle.questions.length;
           } else if (Array.isArray(bundle.subjects)) {
             for (const subj of bundle.subjects) {
-              if (Array.isArray(subj.questions)) {
-                totalQuestions += subj.questions.length;
-              } else if (typeof subj.totalQuestions === 'number') {
-                totalQuestions += subj.totalQuestions;
-              }
+              const bankLen = Array.isArray(subj.questions)
+                ? subj.questions.length
+                : (typeof subj.totalQuestions === 'number' ? subj.totalQuestions : 0);
+              totalQuestions += bankLen;
+              const explicitPick =
+                typeof subj.questionsToPick === 'number' && subj.questionsToPick > 0
+                  ? Math.min(bankLen || subj.questionsToPick, subj.questionsToPick)
+                  : (typeof subj.totalQuestions === 'number' && subj.totalQuestions > 0 && subj.totalQuestions < bankLen
+                    ? subj.totalQuestions
+                    : bankLen);
+              launchQuestions += explicitPick;
             }
           }
         }
@@ -201,6 +210,7 @@ const strataList = allFiles.map((filename) => {
     size: sizeKb,
     totalBundles: totalBundles || 1,
     totalQuestions: totalQuestions || 50,
+    ...(launchQuestions > 0 && totalQuestions > 0 && launchQuestions < totalQuestions ? { launchQuestions } : {}),
     updatedAt: stats.mtime.toISOString(),
   };
 });

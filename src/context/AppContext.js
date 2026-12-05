@@ -1,24 +1,34 @@
 import React, { createContext, useState, useEffect, useContext } from 'react';
-import { checkCurrentActivationStatus, getUniqueDeviceId } from '../utils/activation';
+import { getActivationDetails, getUniqueDeviceId } from '../utils/activation';
 
 const AppContext = createContext();
 
 export function AppProvider({ children }) {
   const [isActivated, setIsActivated] = useState(false);
   const [deviceId, setDeviceId] = useState('');
+  const [activationDetails, setActivationDetails] = useState({
+    isActivated: false,
+    tier: 'basic',
+    expiresAt: null,
+  });
   const [isCheckingSecurity, setIsCheckingSecurity] = useState(true);
 
-  // Function to refresh and check security status
+  // Refresh hardware Device ID and cryptographically verify offline activation
   async function performSecurityCheck() {
     setIsCheckingSecurity(true);
-    
-    const currentId = await getUniqueDeviceId();
-    setDeviceId(currentId);
-    
-    const activeState = await checkCurrentActivationStatus();
-    setIsActivated(activeState);
-    
-    setIsCheckingSecurity(false);
+    try {
+      const details = await getActivationDetails();
+      const resolvedId = details.deviceId || (await getUniqueDeviceId());
+      setDeviceId(resolvedId);
+      setIsActivated(details.isActivated === true);
+      setActivationDetails({ ...details, deviceId: resolvedId });
+    } catch {
+      const fallbackId = await getUniqueDeviceId();
+      setDeviceId(fallbackId);
+      setIsActivated(false);
+    } finally {
+      setIsCheckingSecurity(false);
+    }
   }
 
   useEffect(() => {
@@ -26,13 +36,16 @@ export function AppProvider({ children }) {
   }, []);
 
   return (
-    <AppContext.Provider value={{ 
-      isActivated, 
-      setIsActivated, 
-      deviceId, 
-      isCheckingSecurity, 
-      performSecurityCheck 
-    }}>
+    <AppContext.Provider
+      value={{
+        isActivated,
+        setIsActivated,
+        deviceId,
+        activationDetails,
+        isCheckingSecurity,
+        performSecurityCheck,
+      }}
+    >
       {children}
     </AppContext.Provider>
   );

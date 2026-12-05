@@ -17,95 +17,12 @@ import { Alert } from '../components/AlertProvider';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { logExamResult } from '../database/queries';
 import { isClassCategory } from '../config/categories';
-import { WebView } from 'react-native-webview';
 import MathText from '../components/MathText';
-import ResultScreen from './ResultScreen'; 
+import QuestionImage from '../components/QuestionImage';
+import { extractQuestionMedia } from '../utils/questionImage';
+import ResultScreen from './ResultScreen';
 import { applyBundleCompletionToStorage } from './HomeScreen';
 const { width } = Dimensions.get('window');
-
-// ─────────────────────────────────────────────────────────────────────────────
-// QuestionImage — renders base64 images including SVG via WebView
-// React Native's <Image> does not support SVG base64, so we use WebView
-// for all question images regardless of format.
-// ─────────────────────────────────────────────────────────────────────────────
-function QuestionImage({ imageUri }) {
-  const [imgHeight, setImgHeight] = useState(220);
-  const iframeRef = useRef(null);
-
-  const html = `
-<!DOCTYPE html>
-<html>
-<head>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
-  <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    html, body { width: 100%; background: transparent; }
-    img, svg-wrapper {
-      width: 100%;
-      height: auto;
-      display: block;
-    }
-    img {
-      max-width: 100%;
-      object-fit: contain;
-    }
-  </style>
-</head>
-<body>
-  <img
-    src="${imageUri}"
-    onload="(function(h){ if (window.ReactNativeWebView) { window.ReactNativeWebView.postMessage(String(h)); } else if (window.parent) { window.parent.postMessage(String(h), '*'); } })(Math.ceil(this.naturalHeight * (window.innerWidth / this.naturalWidth)))"
-    onerror="document.body.innerHTML='<p style=color:#ef4444;font-size:12px;padding:8px>Image failed to load</p>'"
-  />
-</body>
-</html>`;
-
-  // Web/Electron: react-native-webview isn't implemented on web, so use a
-  // plain iframe there instead of WebView.
-  useEffect(() => {
-    if (Platform.OS !== 'web') return;
-    function handleMessage(event) {
-      if (iframeRef.current && event.source === iframeRef.current.contentWindow) {
-        const h = parseInt(event.data, 10);
-        if (!isNaN(h) && h > 0 && h < 600) setImgHeight(h);
-      }
-    }
-    window.addEventListener('message', handleMessage);
-    return () => window.removeEventListener('message', handleMessage);
-  }, [imageUri]);
-
-  if (Platform.OS === 'web') {
-    return (
-      <View style={{ width: '100%', height: imgHeight, marginBottom: 14, borderRadius: 8, overflow: 'hidden', backgroundColor: '#f1f5f9' }}>
-        {React.createElement('iframe', {
-          ref: iframeRef,
-          srcDoc: html,
-          style: { width: '100%', height: '100%', border: 'none', background: 'transparent' },
-          title: 'question-image',
-        })}
-      </View>
-    );
-  }
-
-  return (
-    <View style={{ width: '100%', height: imgHeight, marginBottom: 14, borderRadius: 8, overflow: 'hidden', backgroundColor: '#f1f5f9' }}>
-      <WebView
-        originWhitelist={['*']}
-        source={{ html }}
-        scrollEnabled={false}
-        showsVerticalScrollIndicator={false}
-        style={{ backgroundColor: 'transparent', flex: 1 }}
-        androidLayerType="software"
-        onMessage={(e) => {
-          const h = parseInt(e.nativeEvent.data, 10);
-          if (!isNaN(h) && h > 0 && h < 600) {
-            setImgHeight(h);
-          }
-        }}
-      />
-    </View>
-  );
-}
 
 // See HomeScreen.jsx for why this is needed — flex:1 ScrollViews on web
 // need minHeight: 0 or they grow instead of scrolling.
@@ -193,7 +110,15 @@ function shuffleSessionQuestions(rawQuestions, subjectPartitions) {
     for (let i = 0; i < shuffledAll.length; i++) result[i] = shuffledAll[i];
   }
 
-  return result.map(shuffleQuestionOptions);
+  return result.map((q) => {
+    const { image, questionText } = extractQuestionMedia(q);
+    const shuffled = shuffleQuestionOptions(q);
+    return {
+      ...shuffled,
+      question_text: questionText || shuffled.question_text,
+      image: image || shuffled.image || null,
+    };
+  });
 }
 // ───────────────────────────────────────────────────────────────────────────
 
@@ -386,6 +311,7 @@ export default function PracticeScreen({ sessionPayload, onExit }) {
         return {
           id:                q.id,
           questionText:      q.question_text,
+          image:             q.image || null,
           subjectName:       partition?.subjectName || subjectMeta.name,
           studentKey,
           studentAnswer:     getOpt(studentKey),
@@ -833,7 +759,10 @@ export default function PracticeScreen({ sessionPayload, onExit }) {
 
         <View style={styles.questionCard}>
           {currentQuestion.image ? (
-            <QuestionImage imageUri={currentQuestion.image} />
+            <QuestionImage
+              key={`${currentQuestion.id || currentIndex}::${currentQuestion.image}`}
+              imageUri={currentQuestion.image}
+            />
           ) : null}
           <MathText
             text={currentQuestion.question_text}
