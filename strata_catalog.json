@@ -2,7 +2,7 @@
   "catalogVersion": 1,
   "appName": "PrepStation Pro",
   "organization": "Delmama Groups",
-  "lastUpdated": "2026-12-08T11:00:51.978Z",
+  "lastUpdated": "2026-12-08T11:15:41.113Z",
   "totalCount": 27,
   "strataList": [
     {
@@ -18,7 +18,7 @@
       "size": "112 KB",
       "totalBundles": 5,
       "totalQuestions": 250,
-      "updatedAt": "2026-12-08T11:00:48.019Z"
+      "updatedAt": "2026-12-08T11:15:36.923Z"
     },
     {
       "id": "jss2bb_stra1_bus_cbst_sos_mat_eng__universal",
@@ -33,7 +33,7 @@
       "size": "119 KB",
       "totalBundles": 5,
       "totalQuestions": 500,
-      "updatedAt": "2026-12-08T11:00:48.020Z"
+      "updatedAt": "2026-12-08T11:15:36.923Z"
     },
     {
       "id": "jss_2_crs_500que_universal",
@@ -48,7 +48,7 @@
       "size": "340 KB",
       "totalBundles": 10,
       "totalQuestions": 500,
-      "updatedAt": "2026-12-08T11:00:48.022Z"
+      "updatedAt": "2026-12-08T11:15:36.925Z"
     },
     {
       "id": "jss_2_crs_500que_universal",
@@ -63,7 +63,7 @@
       "size": "234 KB",
       "totalBundles": 10,
       "totalQuestions": 500,
-      "updatedAt": "2026-12-08T11:00:48.024Z"
+      "updatedAt": "2026-12-08T11:15:36.926Z"
     },
     {
       "id": "algebraic_processes_and_word_problems_250q_jss3",
@@ -78,7 +78,7 @@
       "size": "112 KB",
       "totalBundles": 5,
       "totalQuestions": 250,
-      "updatedAt": "2026-12-08T11:00:48.019Z"
+      "updatedAt": "2026-12-08T11:15:36.923Z"
     },
     {
       "id": "jss3bb_stra1_bst_h_e_sos_mat_eng_",
@@ -93,7 +93,7 @@
       "size": "202 KB",
       "totalBundles": 5,
       "totalQuestions": 500,
-      "updatedAt": "2026-12-08T11:00:48.020Z"
+      "updatedAt": "2026-12-08T11:15:36.923Z"
     },
     {
       "id": "jss3bb_tra1_bus_crs_sos_mat_eng__362802",
@@ -108,7 +108,7 @@
       "size": "126 KB",
       "totalBundles": 5,
       "totalQuestions": 500,
-      "updatedAt": "2026-12-08T11:00:48.021Z"
+      "updatedAt": "2026-12-08T11:15:36.924Z"
     },
     {
       "id": "physics_200_questions__ss1",
@@ -123,13 +123,13 @@
       "size": "108 KB",
       "totalBundles": 10,
       "totalQuestions": 200,
-      "updatedAt": "2026-12-08T11:00:48.027Z"
+      "updatedAt": "2026-12-08T11:15:36.929Z"
     },
     {
       "id": "ss_1_biology_350premiumque_universal",
       "strataId": "strata_1",
       "examCategory": "SS 1",
-      "displayName": "SS 1 Biology — 350 Question Bank (5 Bundles × 70 Bank / 50 Random Per Launch)",
+      "displayName": "SS 1 Biology Question Beginner's Test",
       "description": "SS 1 First, Second & Third Term Complete Bank — comprehensive practice drills.",
       "tier": "basic",
       "version": "1.0.0",
@@ -139,7 +139,7 @@
       "totalBundles": 5,
       "totalQuestions": 350,
       "launchQuestions": 250,
-      "updatedAt": "2026-12-08T11:00:48.032Z"
+      "updatedAt": "2026-12-08T11:15:36.933Z"
     },
     {
       "id": "ss_1_biology_350que_universal",
@@ -155,7 +155,7 @@
       "totalBundles": 5,
       "totalQuestions": 350,
       "launchQuestions": 250,
-      "updatedAt": "2026-12-08T11:00:48.039Z"
+      "updatedAt": "2026-12-08T11:15:36.939Z"
     },
     {
       "id": "ss_1_biology_350que_universal",
@@ -171,7 +171,7 @@
       "totalBundles": 5,
       "totalQuestions": 350,
       "launchQuestions": 250,
-      "updatedAt": "2026-12-08T11:00:48.046Z"
+      "updatedAt": "2026-12-08T11:15:36.945Z"
     },
     {
       "id": "ss_1_crs_500que_universal",
@@ -186,7 +186,7 @@
       "size": "340 KB",
       "totalBundles": 10,
       "totalQuestions": 500,
-      "updatedAt": "2026-12-08T11:00:48.047Z"
+      "updatedAt": "2026-12-08T11:15:36.946Z"
     },
     {
       "id": "ss_1_crs_500que_universal",
@@ -201,7 +201,7 @@
       "size": "234 KB",
       "totalBundles": 10,
       "totalQuestions": 500,
-      "updatedAt": "2026-12-08T11:00:48.048Z"
+      "updatedAt": "2026-12-08T11:15:36.947Z"
     },
     {
       "id": "ss_1_government_200que_universal",
@@ -216,7 +216,7 @@
       "size": "158 KB",
       "totalBundles": 10,
       "totalQuestions": 200,
-      "updatedAt": "2026-12-08T11:00:48.048Z"
+      "updatedAt": "2026-12-08T11:15:36.947Z"
     },
     {
       "id": "ss_1_government_200que_universal",
@@ -231,7 +231,7 @@
       "size": "111 KB",
       "totalBundles": 10,
       "totalQuestions": 200,
-      "updatedAt": "2026-12-08T11:00:48.049Z"
+      "updatedAt": "2026-12-08T11:15:36.948Z"
     },
     {
       "id": "ss_1_once_upon_an_elephant_stg1",
@@ -246,7 +246,7 @@
       "size": "155 KB",
       "totalBundles": 10,
       "totalQuestions": 200,
-      "updatedAt": "2026-12-08T11:00:48.050Z"
+      "updatedAt": "2026-12-08T11:15:36.949Z"
     },
     {
       "id": "ss_1_government_250que_universal",
@@ -261,7 +261,7 @@
       "size": "180 KB",
       "totalBundles": 5,
       "totalQuestions": 250,
-      "updatedAt": "2026-12-08T11:00:48.049Z"
+      "updatedAt": "2026-12-08T11:15:36.948Z"
     },
     {
       "id": "ss_1_government_250que_universal",
@@ -276,7 +276,7 @@
       "size": "123 KB",
       "totalBundles": 5,
       "totalQuestions": 250,
-      "updatedAt": "2026-12-08T11:00:48.050Z"
+      "updatedAt": "2026-12-08T11:15:36.949Z"
     },
     {
       "id": "ss_1_once_upon_an_elephant_stg2",
@@ -291,7 +291,7 @@
       "size": "141 KB",
       "totalBundles": 10,
       "totalQuestions": 200,
-      "updatedAt": "2026-12-08T11:00:48.050Z"
+      "updatedAt": "2026-12-08T11:15:36.949Z"
     },
     {
       "id": "ss2_bb_stra1_crs_lit_eng_mat_gov__569587",
@@ -306,7 +306,7 @@
       "size": "199 KB",
       "totalBundles": 5,
       "totalQuestions": 500,
-      "updatedAt": "2026-12-08T11:00:48.028Z"
+      "updatedAt": "2026-12-08T11:15:36.930Z"
     },
     {
       "id": "ss2_bb_stra1_phy_chm_eng_mat_bio__569587",
@@ -321,7 +321,7 @@
       "size": "198 KB",
       "totalBundles": 5,
       "totalQuestions": 500,
-      "updatedAt": "2026-12-08T11:00:48.029Z"
+      "updatedAt": "2026-12-08T11:15:36.930Z"
     },
     {
       "id": "ss2_bb_stra1_acc_eco_eng_mat_gov__569587",
@@ -336,7 +336,7 @@
       "size": "196 KB",
       "totalBundles": 5,
       "totalQuestions": 480,
-      "updatedAt": "2026-12-08T11:00:48.028Z"
+      "updatedAt": "2026-12-08T11:15:36.930Z"
     },
     {
       "id": "ss3_bb_stra1_acc_eco_eng_mat_gov__569587",
@@ -351,7 +351,7 @@
       "size": "189 KB",
       "totalBundles": 5,
       "totalQuestions": 400,
-      "updatedAt": "2026-12-08T11:00:48.029Z"
+      "updatedAt": "2026-12-08T11:15:36.931Z"
     },
     {
       "id": "ss3_bb_stra1_crs_lit_eng_mat_gov__569587",
@@ -366,7 +366,7 @@
       "size": "217 KB",
       "totalBundles": 1,
       "totalQuestions": 50,
-      "updatedAt": "2026-12-08T11:00:48.029Z"
+      "updatedAt": "2026-12-08T11:15:36.931Z"
     },
     {
       "id": "ss3_bb_stra1_phy_chm_eng_mat_bio__569587",
@@ -381,7 +381,7 @@
       "size": "169 KB",
       "totalBundles": 5,
       "totalQuestions": 400,
-      "updatedAt": "2026-12-08T11:00:48.030Z"
+      "updatedAt": "2026-12-08T11:15:36.931Z"
     },
     {
       "id": "ss3_bb_stra1_phy_chm_eng_mat_bio__569587_569587",
@@ -396,7 +396,7 @@
       "size": "119 KB",
       "totalBundles": 5,
       "totalQuestions": 400,
-      "updatedAt": "2026-12-08T11:00:48.030Z"
+      "updatedAt": "2026-12-08T11:15:36.932Z"
     },
     {
       "id": "ss_3_bb_stra1_agr_bio_phy_chm_mat_eng_",
@@ -411,7 +411,7 @@
       "size": "257 KB",
       "totalBundles": 5,
       "totalQuestions": 600,
-      "updatedAt": "2026-12-08T11:00:48.051Z"
+      "updatedAt": "2026-12-08T11:15:36.949Z"
     }
   ]
 }
