@@ -13,7 +13,7 @@
     "strataId": "strata_1",
     "displayName": "SS 1 BIOLOGY — BEGINNER'S TEST 1",
     "tier": "basic",
-    "durationMinutes": 45,
+    "durationMinutes": 20,
     "bundles": [
       {
         "id": "strata_1_b1",
@@ -22,7 +22,7 @@
         "requiredScore": 70,
         "isUnlocked": true,
         "isCompleted": false,
-        "durationMinutes": 45,
+        "durationMinutes": 20,
         "subjects": [
           {
             "subjectName": "Biology",
@@ -900,7 +900,7 @@
         "requiredScore": 70,
         "isUnlocked": false,
         "isCompleted": false,
-        "durationMinutes": 45,
+        "durationMinutes": 20,
         "subjects": [
           {
             "subjectName": "Biology",
@@ -1771,7 +1771,7 @@
         "requiredScore": 70,
         "isUnlocked": false,
         "isCompleted": false,
-        "durationMinutes": 45,
+        "durationMinutes": 20,
         "subjects": [
           {
             "subjectName": "Biology",
@@ -2655,7 +2655,7 @@
         "requiredScore": 70,
         "isUnlocked": false,
         "isCompleted": false,
-        "durationMinutes": 45,
+        "durationMinutes": 20,
         "subjects": [
           {
             "subjectName": "Biology",
@@ -3543,7 +3543,7 @@
         "requiredScore": 70,
         "isUnlocked": false,
         "isCompleted": false,
-        "durationMinutes": 45,
+        "durationMinutes": 20,
         "subjects": [
           {
             "subjectName": "Biology",
